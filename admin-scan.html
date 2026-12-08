@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Admin &amp; Accueil — Gestion des Tables &amp; Scan QR</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:wght@500;600&family=Cinzel:wght@500;600&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+
+  <style>
+    :root {
+      --creme: #FAF5EE;
+      --surface: #FFFDF9;
+      --creme-fonce: #F0E6D8;
+      --terracotta: #B55D3D;
+      --terracotta-sombre: #8F4328;
+      --brun: #2E1F17;
+      --brun-doux: #634B3E;
+      --bordure: #E2D3C1;
+
+      --ok-bg: #E7F6EC;
+      --ok-ink: #1B6B3A;
+      --warn-bg: #FFF4E0;
+      --warn-ink: #945200;
+      --err-bg: #FDEAEA;
+      --err-ink: #9E1C1C;
+
+      --font-titre: "Bodoni Moda", Georgia, serif;
+      --font-intertitre: "Cinzel", Georgia, serif;
+      --font-corps: "Plus Jakarta Sans", system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: var(--font-corps);
+      background: var(--creme);
+      color: var(--brun);
+      line-height: 1.55;
+    }
+
+    #lock-screen {
+      min-height: 100svh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 1.25rem;
+      background: radial-gradient(circle at top, #3A271D 0%, #1E130D 100%);
+    }
+
+    .lock-card {
+      width: 100%;
+      max-width: 380px;
+      background: var(--surface);
+      border-radius: 18px;
+      padding: 2rem 1.5rem;
+      text-align: center;
+      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
+    }
+
+    .lock-card h1 { font-family: var(--font-titre); font-size: 1.65rem; margin: 0 0 0.4rem; }
+    .lock-card p { margin: 0 0 1.25rem; font-size: 0.9rem; color: var(--brun-doux); }
+
+    #app-shell { display: none; }
+    #app-shell.unlocked { display: block; }
+
+    header.topbar {
+      background: var(--brun);
+      color: #FFFDF9;
+      padding: 1.1rem 1.25rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+    }
+
+    header.topbar h1 { font-family: var(--font-titre); font-size: 1.35rem; margin: 0; font-weight: 500; }
+
+    .mode-badge {
+      font-size: 0.75rem;
+      padding: 0.25rem 0.65rem;
+      border-radius: 999px;
+      background: rgba(255, 253, 249, 0.14);
+      color: #F7EEDE;
+    }
+
+    .container { max-width: 980px; margin: 1.25rem auto; padding: 0 1rem 3rem; }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .stat-box {
+      background: var(--surface);
+      border: 1px solid var(--bordure);
+      border-radius: 12px;
+      padding: 0.9rem 1rem;
+    }
+
+    .stat-num { font-family: var(--font-titre); font-size: 1.5rem; font-weight: 600; color: var(--terracotta); display: block; }
+
+    .stat-label {
+      font-family: var(--font-intertitre);
+      font-size: 0.72rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--brun-doux);
+    }
+
+    .tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-bottom: 1.25rem; }
+
+    .tab-btn {
+      padding: 0.8rem;
+      border: 1px solid var(--bordure);
+      border-radius: 12px;
+      background: var(--surface);
+      color: var(--brun);
+      font-family: var(--font-intertitre);
+      font-size: 0.82rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+
+    .tab-btn.active { background: var(--terracotta); color: #FFFDF9; border-color: var(--terracotta); }
+
+    .panel {
+      display: none;
+      background: var(--surface);
+      border: 1px solid var(--bordure);
+      border-radius: 16px;
+      padding: 1.35rem;
+    }
+    .panel.active { display: block; }
+
+    .grid-2 { display: grid; grid-template-columns: 1fr 1.25fr; gap: 1.25rem; }
+    @media (max-width: 780px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    .field { margin-bottom: 0.85rem; }
+
+    label {
+      display: block;
+      font-family: var(--font-intertitre);
+      font-size: 0.75rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--brun-doux);
+      margin-bottom: 0.35rem;
+    }
+
+    input, select {
+      width: 100%;
+      padding: 0.7rem 0.8rem;
+      border-radius: 10px;
+      border: 1px solid var(--bordure);
+      background: var(--creme);
+      color: var(--brun);
+      font-family: var(--font-corps);
+      font-size: 0.95rem;
+    }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0.7rem 1.15rem;
+      border: none;
+      border-radius: 999px;
+      background: var(--terracotta);
+      color: #FFFDF9;
+      font-family: var(--font-intertitre);
+      font-size: 0.78rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    .btn:hover { background: var(--terracotta-sombre); }
+
+    .btn-secondary { background: var(--creme-fonce); color: var(--brun); }
+    .btn-sm { padding: 0.45rem 0.8rem; font-size: 0.72rem; }
+
+    .table-card {
+      border: 1px solid var(--bordure);
+      border-radius: 12px;
+      padding: 0.9rem 1rem;
+      margin-bottom: 0.75rem;
+      background: var(--creme);
+    }
+
+    .table-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; }
+
+    .pill { font-size: 0.78rem; font-weight: 600; padding: 0.2rem 0.6rem; border-radius: 999px; background: #E8D9C5; }
+    .pill.over { background: var(--err-bg); color: var(--err-ink); }
+
+    .guest-item {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.6rem;
+      border: 1px solid var(--bordure);
+      border-radius: 12px;
+      padding: 0.75rem 0.9rem;
+      margin-bottom: 0.6rem;
+      background: var(--creme);
+    }
+
+    .code-badge {
+      font-family: ui-monospace, monospace;
+      font-size: 0.8rem;
+      background: #E8D9C5;
+      padding: 0.15rem 0.5rem;
+      border-radius: 6px;
+    }
+
+    .scan-alert {
+      display: none;
+      margin-top: 1rem;
+      padding: 1rem 1.1rem;
+      border-radius: 12px;
+      font-weight: 600;
+    }
+    .scan-alert.ok { display: block; background: var(--ok-bg); color: var(--ok-ink); border: 1px solid #9AD6B1; }
+    .scan-alert.warn { display: block; background: var(--warn-bg); color: var(--warn-ink); border: 1px solid #EBC783; }
+    .scan-alert.err { display: block; background: var(--err-bg); color: var(--err-ink); border: 1px solid #EEA3A3; }
+  </style>
+</head>
+<body>
+
+  <!-- ÉCRAN DE VERROUILLAGE -->
+  <div id="lock-screen">
+    <form class="lock-card" id="unlock-form">
+      <h1>Espace Privé</h1>
+      <p>Gestion des tables &amp; contrôle d'accès à l'accueil</p>
+      <div class="field">
+        <label for="pin-input">Code d'accès</label>
+        <input type="password" id="pin-input" placeholder="Entrez le code PIN" required />
+      </div>
+      <button type="submit" class="btn" style="width: 100%;">Déverrouiller</button>
+    </form>
+  </div>
+
+  <!-- APPLICATION ADMIN & SCANNER -->
+  <div id="app-shell">
+    <header class="topbar">
+      <div>
+        <h1>Organisation &amp; Accueil</h1>
+      </div>
+      <div style="display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem;">
+        <span class="mode-badge" id="storage-mode-badge">Mode Local (Démo)</span>
+        <button type="button" class="btn btn-secondary btn-sm" id="export-json-btn">Exporter JSON</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="refresh-btn">Actualiser</button>
+        <a href="./index.html" class="btn btn-secondary btn-sm">Retour site</a>
+      </div>
+    </header>
+
+    <main class="container">
+      <div class="stats-grid" id="stats-grid"></div>
+
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-panel="tables">Tables &amp; Invités</button>
+        <button type="button" class="tab-btn" data-panel="scanner">Scanner Accueil</button>
+      </div>
+
+      <!-- PANNEAU 1 : TABLES & INVITÉS -->
+      <section id="panel-tables" class="panel active">
+        <div class="grid-2">
+          <div>
+            <h2 style="font-family: var(--font-titre); margin: 0 0 0.85rem; font-size: 1.35rem;">
+              Créer une table
+            </h2>
+            <form id="create-table-form" style="margin-bottom: 1.25rem;">
+              <div class="field">
+                <label for="new-table-name">Nom de la table</label>
+                <input type="text" id="new-table-name" placeholder="Ex. : Table 1 - Famille" required />
+              </div>
+              <div class="field">
+                <label for="new-table-cap">Nombre de places</label>
+                <input type="number" id="new-table-cap" min="1" max="100" value="10" required />
+              </div>
+              <button type="submit" class="btn btn-sm">+ Ajouter la table</button>
+            </form>
+
+            <h3 style="font-family: var(--font-titre); margin: 0 0 0.65rem; font-size: 1.15rem;">
+              État des tables
+            </h3>
+            <div id="tables-container"></div>
+          </div>
+
+          <div>
+            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.85rem;">
+              <h2 style="font-family: var(--font-titre); margin: 0; font-size: 1.35rem;">
+                Invités &amp; Attribution
+              </h2>
+              <input
+                type="search"
+                id="guest-search"
+                placeholder="Rechercher un nom ou code..."
+                style="max-width: 210px; padding: 0.45rem 0.7rem; font-size: 0.85rem;"
+              />
+            </div>
+            <div id="guests-container"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANNEAU 2 : SCANNER D'ACCUEIL -->
+      <section id="panel-scanner" class="panel">
+        <div class="grid-2">
+          <div>
+            <h2 style="font-family: var(--font-titre); margin: 0 0 0.75rem; font-size: 1.35rem;">
+              Caméra d'accueil
+            </h2>
+            <div style="display: flex; gap: 0.5rem; margin-bottom: 0.75rem;">
+              <button type="button" class="btn btn-sm" id="btn-start-scan">Démarrer caméra</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-stop-scan">Arrêter</button>
+            </div>
+            <div id="cam-box" style="width: 100%; border-radius: 12px; overflow: hidden;"></div>
+          </div>
+
+          <div>
+            <h2 style="font-family: var(--font-titre); margin: 0 0 0.75rem; font-size: 1.35rem;">
+              Vérification manuelle / test
+            </h2>
+            <div class="field">
+              <label for="scan-code-input">Code de l'invitation (ex. : INV-4821)</label>
+              <div style="display: flex; gap: 0.5rem;">
+                <input type="text" id="scan-code-input" placeholder="INV-XXXX" />
+                <button type="button" class="btn btn-sm" id="btn-verify-code">Vérifier</button>
+              </div>
+            </div>
+
+            <div id="scan-alert" class="scan-alert"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    const ADMIN_CONFIG = {
+      pin: "2027", // Code PIN par défaut (à personnaliser)
+      firebaseConfig: null // Collez la même config Firebase que dans index.js si activée
+    };
+
+    const LOCAL_GUESTS_KEY = "wedding_invites_fallback_v1";
+    const LOCAL_TABLES_KEY = "wedding_tables_fallback_v1";
+
+    let db = null;
+    if (ADMIN_CONFIG.firebaseConfig) {
+      firebase.initializeApp(ADMIN_CONFIG.firebaseConfig);
+      db = firebase.firestore();
+      document.getElementById("storage-mode-badge").textContent = "Firebase Firestore (Temps réel)";
+    }
+
+    let tables = [];
+    let guests = [];
+    let qrScannerInstance = null;
+
+    document.getElementById("unlock-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const entered = document.getElementById("pin-input").value.trim();
+      if (entered !== ADMIN_CONFIG.pin) {
+        alert("Code PIN incorrect.");
+        return;
+      }
+      document.getElementById("lock-screen").style.display = "none";
+      document.getElementById("app-shell").classList.add("unlocked");
+      await loadData();
+    });
+
+    document.querySelectorAll(".tab-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        document.getElementById(`panel-${btn.dataset.panel}`).classList.add("active");
+      });
+    });
+
+    document.getElementById("refresh-btn").addEventListener("click", loadData);
+    document.getElementById("guest-search").addEventListener("input", renderGuests);
+
+    document.getElementById("export-json-btn").addEventListener("click", () => {
+      const payload = { exportedAt: new Date().toISOString(), tables, guests };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `sauvegarde-mariage-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    async function loadData() {
+      if (db) {
+        const [tSnap, gSnap] = await Promise.all([
+          db.collection("tables").get(),
+          db.collection("invites").get()
+        ]);
+        tables = tSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        guests = gSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+      } else {
+        const storedTables = localStorage.getItem(LOCAL_TABLES_KEY);
+        if (!storedTables) {
+          tables = [
+            { id: "table-1", nom: "Table 1 - Famille", capacite: 10 },
+            { id: "table-2", nom: "Table 2 - Amis", capacite: 8 },
+            { id: "table-vip", nom: "Table VIP", capacite: 6 }
+          ];
+          localStorage.setItem(LOCAL_TABLES_KEY, JSON.stringify(tables));
+        } else {
+          tables = JSON.parse(storedTables);
+        }
+        guests = JSON.parse(localStorage.getItem(LOCAL_GUESTS_KEY) || "[]");
+      }
+
+      renderAll();
+    }
+
+    function persistLocal() {
+      if (!db) {
+        localStorage.setItem(LOCAL_TABLES_KEY, JSON.stringify(tables));
+        localStorage.setItem(LOCAL_GUESTS_KEY, JSON.stringify(guests));
+      }
+    }
+
+    function getPlacesOccupees(tableId) {
+      return guests
+        .filter((g) => g.tableId === tableId)
+        .reduce((total, g) => total + (Number(g.places) || 1), 0);
+    }
+
+    function getTableName(tableId) {
+      const t = tables.find((item) => item.id === tableId);
+      return t ? t.nom : "Non assignée";
+    }
+
+    document.getElementById("create-table-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const nom = document.getElementById("new-table-name").value.trim();
+      const capacite = parseInt(document.getElementById("new-table-cap").value, 10);
+      if (!nom || isNaN(capacite) || capacite < 1) return;
+
+      const id = "table-" + Date.now().toString(36);
+      const newTable = { id, nom, capacite };
+
+      if (db) {
+        await db.collection("tables").doc(id).set(newTable);
+      } else {
+        tables.push(newTable);
+        persistLocal();
+      }
+
+      e.target.reset();
+      await loadData();
+    });
+
+    window.handleAssignTable = async function (guestId, tableId) {
+      const val = tableId || null;
+      if (db) {
+        await db.collection("invites").doc(guestId).update({ tableId: val });
+      } else {
+        const g = guests.find((item) => item.id === guestId);
+        if (g) g.tableId = val;
+        persistLocal();
+      }
+      await loadData();
+    };
+
+    async function handleScanCode(rawCode) {
+      const code = (rawCode || "").trim().toUpperCase();
+      const alertBox = document.getElementById("scan-alert");
+      alertBox.className = "scan-alert";
+
+      const guest = guests.find((g) => String(g.id).toUpperCase() === code);
+      if (!guest) {
+        alertBox.classList.add("err");
+        alertBox.innerHTML = `CODE INCONNU — Aucun invité trouvé pour « ${esc(code || "vide")} ».`;
+        return;
+      }
+
+      const tableLabel = getTableName(guest.tableId);
+      const placesText = `${guest.places || 1} ${(guest.places || 1) > 1 ? "places" : "place"}`;
+
+      if (guest.dejaScanne) {
+        alertBox.classList.add("warn");
+        alertBox.innerHTML = `
+          DÉJÀ SCANNÉ (${esc(guest.heureScan || "précédemment")})<br/>
+          ${esc(guest.civilite)} ${esc(guest.nom)} — ${placesText}<br/>
+          Table : <strong>${esc(tableLabel)}</strong>
+        `;
+        return;
+      }
+
+      const heure = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+
+      if (db) {
+        await db.collection("invites").doc(guest.id).update({
+          dejaScanne: true,
+          heureScan: heure
+        });
+      } else {
+        guest.dejaScanne = true;
+        guest.heureScan = heure;
+        persistLocal();
+      }
+
+      await loadData();
+
+      alertBox.classList.add("ok");
+      alertBox.innerHTML = `
+        ACCÈS VALIDÉ<br/>
+        ${esc(guest.civilite)} ${esc(guest.nom)} (${placesText})<br/>
+        Table attribuée : <strong>${esc(tableLabel)}</strong>
+      `;
+    }
+
+    document.getElementById("btn-verify-code").addEventListener("click", () => {
+      handleScanCode(document.getElementById("scan-code-input").value);
+    });
+
+    document.getElementById("btn-start-scan").addEventListener("click", async () => {
+      if (qrScannerInstance) return;
+      qrScannerInstance = new Html5Qrcode("cam-box");
+      try {
+        await qrScannerInstance.start(
+          { facingMode: "environment" },
+          { fps: 10, qrbox: { width: 220, height: 220 } },
+          (decodedText) => {
+            document.getElementById("scan-code-input").value = decodedText;
+            handleScanCode(decodedText);
+          },
+          () => {}
+        );
+      } catch (err) {
+        alert("Caméra indisponible : " + err);
+        qrScannerInstance = null;
+      }
+    });
+
+    document.getElementById("btn-stop-scan").addEventListener("click", async () => {
+      if (!qrScannerInstance) return;
+      try {
+        await qrScannerInstance.stop();
+        qrScannerInstance.clear();
+      } finally {
+        qrScannerInstance = null;
+      }
+    });
+
+    function renderStats() {
+      const totalGuests = guests.length;
+      const totalPlaces = guests.reduce((s, g) => s + (Number(g.places) || 1), 0);
+      const assignedPlaces = guests
+        .filter((g) => Boolean(g.tableId))
+        .reduce((s, g) => s + (Number(g.places) || 1), 0);
+      const scannedCount = guests.filter((g) => Boolean(g.dejaScanne)).length;
+
+      document.getElementById("stats-grid").innerHTML = `
+        <div class="stat-box"><span class="stat-num">${totalGuests}</span><span class="stat-label">Invitations</span></div>
+        <div class="stat-box"><span class="stat-num">${totalPlaces}</span><span class="stat-label">Places demandées</span></div>
+        <div class="stat-box"><span class="stat-num">${assignedPlaces}</span><span class="stat-label">Places placées</span></div>
+        <div class="stat-box"><span class="stat-num">${scannedCount}</span><span class="stat-label">Entrées validées</span></div>
+      `;
+    }
+
+    function renderTables() {
+      const el = document.getElementById("tables-container");
+      if (!tables.length) {
+        el.innerHTML = "<p style='color:var(--brun-doux);'>Aucune table créée pour le moment.</p>";
+        return;
+      }
+
+      el.innerHTML = tables
+        .map((t) => {
+          const occ = getPlacesOccupees(t.id);
+          const over = occ > t.capacite;
+          const list = guests.filter((g) => g.tableId === t.id);
+
+          return `
+            <div class="table-card">
+              <div class="table-top">
+                <strong>${esc(t.nom)}</strong>
+                <span class="pill ${over ? "over" : ""}">${occ} / ${t.capacite} places</span>
+              </div>
+              <div style="font-size: 0.85rem; color: var(--brun-doux);">
+                ${
+                  list.length
+                    ? list.map((g) => `${esc(g.civilite)} ${esc(g.nom)} (${g.places || 1}p)`).join(" • ")
+                    : "Aucun invité assigné"
+                }
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function renderGuests() {
+      const query = document.getElementById("guest-search").value.trim().toLowerCase();
+      const filtered = guests.filter(
+        (g) =>
+          !query ||
+          String(g.nom).toLowerCase().includes(query) ||
+          String(g.id).toLowerCase().includes(query) ||
+          String(g.civilite).toLowerCase().includes(query)
+      );
+
+      const el = document.getElementById("guests-container");
+      if (!filtered.length) {
+        el.innerHTML = "<p style='color:var(--brun-doux);'>Aucun invité correspondant.</p>";
+        return;
+      }
+
+      el.innerHTML = filtered
+        .map((g) => {
+          const options = [
+            `<option value="">— Sans table —</option>`,
+            ...tables.map((t) => {
+              const occSansLui = getPlacesOccupees(t.id) - (g.tableId === t.id ? (Number(g.places) || 1) : 0);
+              const restantes = t.capacite - occSansLui;
+              const sel = g.tableId === t.id ? "selected" : "";
+              return `<option value="${esc(t.id)}" ${sel}>${esc(t.nom)} (${restantes} pl. libres)</option>`;
+            })
+          ].join("");
+
+          return `
+            <div class="guest-item">
+              <div>
+                <div>
+                  <strong>${esc(g.civilite)} ${esc(g.nom)}</strong>
+                  <span class="code-badge">${esc(g.id)}</span>
+                </div>
+                <div style="font-size: 0.8rem; color: var(--brun-doux);">
+                  ${g.places || 1} ${(g.places || 1) > 1 ? "places" : "place"} •
+                  ${g.dejaScanne ? `Scanné à ${esc(g.heureScan || "")}` : "Non scanné"}
+                </div>
+              </div>
+              <div style="min-width: 195px;">
+                <select onchange="handleAssignTable('${esc(g.id)}', this.value)">
+                  ${options}
+                </select>
+              </div>
+            </div>
+          `;
+        })
+        .join("");
+    }
+
+    function renderAll() {
+      renderStats();
+      renderTables();
+      renderGuests();
+    }
+
+    function esc(s) {
+      return String(s)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+  </script>
+</body>
+</html>

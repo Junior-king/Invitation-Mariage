@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invitation de Mariage</title>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,500;0,6..96,600;1,6..96,500&family=Cinzel:wght@500;600&family=Pinyon+Script&family=Plus+Jakarta+Sans:wght@400;500;600&display=swap"
+    rel="stylesheet"
+  />
+
+  <!-- Feuille de style -->
+  <link rel="stylesheet" href="./style.css" />
+
+  <!-- QR Code & jsPDF -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+  <!-- Firebase Firestore (SDK Compat) -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+</head>
+<body>
+
+  <!-- ================= ENVELOPPE D'OUVERTURE ================= -->
+  <div id="envelope-overlay" role="dialog" aria-label="Ouverture de l'invitation">
+    <div class="envelope-scene">
+      <div id="envelope" class="envelope">
+        <div class="envelope-flap"></div>
+        <div class="wax-seal" id="wax-seal">P1 &amp; P2</div>
+        <div class="inner-card">
+          <div class="couple-mini" id="env-couple">Prénom 1 &amp; Prénom 2</div>
+          <small style="color: var(--brun-doux); margin-top: 0.25rem;" id="env-date">Date du mariage</small>
+        </div>
+        <div class="envelope-pocket"></div>
+      </div>
+
+      <button id="open-invitation-btn" class="open-btn" type="button">
+        Ouvrir notre invitation
+      </button>
+    </div>
+  </div>
+
+  <!-- ================= SITE D'INVITATION ================= -->
+  <div id="main-site">
+
+    <!-- 1. ACCUEIL -->
+    <header class="hero" id="accueil">
+      <div class="hero-bg" id="hero-bg"></div>
+      <div class="hero-content">
+        <div class="section-kicker" style="color: #F4E9DA;" id="hero-date-lieu">Jour Mois Année • Ville</div>
+        <h1 class="hero-couple" id="hero-names">Prénom 1 &amp; Prénom 2</h1>
+        <p class="hero-quote" id="hero-welcome">
+          Avec joie et émotion, nous vous invitons à partager le plus beau jour de notre vie.
+        </p>
+
+        <div class="countdown" aria-label="Compte à rebours jusqu'au mariage">
+          <div class="cd-box"><span class="cd-num" id="cd-days">00</span><span class="cd-label">Jours</span></div>
+          <div class="cd-box"><span class="cd-num" id="cd-hours">00</span><span class="cd-label">Heures</span></div>
+          <div class="cd-box"><span class="cd-num" id="cd-mins">00</span><span class="cd-label">Minutes</span></div>
+          <div class="cd-box"><span class="cd-num" id="cd-secs">00</span><span class="cd-label">Secondes</span></div>
+        </div>
+      </div>
+    </header>
+
+    <!-- 2. NOTRE HISTOIRE -->
+    <section id="histoire">
+      <div class="container">
+        <div class="section-kicker reveal-block">Chapitres de vie</div>
+        <h2 class="section-title reveal-words">Notre histoire</h2>
+
+        <div class="timeline" id="timeline">
+          <div class="timeline-track"></div>
+          <div class="timeline-progress" id="timeline-progress"></div>
+          <div id="timeline-items"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. GALERIE -->
+    <section id="galerie" style="background: var(--creme-fonce);">
+      <div class="container">
+        <div class="section-kicker reveal-block">Instants choisis</div>
+        <h2 class="section-title reveal-words">Galerie</h2>
+        <div class="gallery-grid" id="gallery-grid"></div>
+      </div>
+    </section>
+
+    <!-- 4. LE PROGRAMME -->
+    <section id="programme">
+      <div class="container">
+        <div class="section-kicker reveal-block">Déroulé du jour J</div>
+        <h2 class="section-title reveal-words">Le programme</h2>
+        <div class="program-list" id="program-list"></div>
+      </div>
+    </section>
+
+    <!-- 5. LE LIEU -->
+    <section id="lieu" style="background: var(--creme-fonce);">
+      <div class="container">
+        <div class="section-kicker reveal-block">Réception &amp; Célébration</div>
+        <h2 class="section-title reveal-words">Le lieu</h2>
+
+        <div class="venue-box reveal-block">
+          <h3 id="venue-name" style="font-family: var(--font-titre); font-size: 1.45rem; margin: 0 0 0.35rem;"></h3>
+          <p id="venue-address" style="margin: 0; color: var(--brun-doux);"></p>
+
+          <iframe
+            id="venue-map"
+            class="map-frame"
+            loading="lazy"
+            referrerpolicy="no-referrer-when-downgrade"
+            title="Carte du lieu de réception"
+          ></iframe>
+
+          <a id="venue-directions" class="btn-outline" target="_blank" rel="noopener noreferrer">
+            Ouvrir l'itinéraire
+          </a>
+        </div>
+      </div>
+    </section>
+
+    <!-- 6. TENUE -->
+    <section id="tenue">
+      <div class="container">
+        <div class="section-kicker reveal-block">Palette &amp; Élégance</div>
+        <h2 class="section-title reveal-words">Tenue</h2>
+
+        <div class="dresscode-box reveal-block">
+          <p id="dresscode-text" style="margin: 0;"></p>
+          <div class="swatches" id="dresscode-swatches"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 7. CONFIRMER MA PRÉSENCE + INVITATION PDF & QR -->
+    <section id="rsvp" style="background: var(--creme-fonce);">
+      <div class="container">
+        <div class="section-kicker reveal-block">Votre pass électronique</div>
+        <h2 class="section-title reveal-words">Confirmer ma présence</h2>
+
+        <div class="rsvp-card reveal-block">
+          <form id="rsvp-form">
+            <div class="form-group">
+              <label for="rsvp-civilite">1. Civilité</label>
+              <select id="rsvp-civilite" required>
+                <option value="Monsieur">Monsieur</option>
+                <option value="Madame">Madame</option>
+                <option value="Couple">Couple</option>
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label for="rsvp-nom">2. Nom complet de l'invité</label>
+              <input
+                type="text"
+                id="rsvp-nom"
+                placeholder="Ex. : Patrick Kabongo ou Jean & Marie Mukendi"
+                required
+              />
+            </div>
+
+            <button type="submit" class="btn-primary">
+              Confirmer &amp; Télécharger mon invitation PDF
+            </button>
+          </form>
+
+          <p class="deadline-note" id="rsvp-deadline"></p>
+
+          <div id="pass-result" class="pass-result">
+            <p style="margin: 0 0 0.25rem; font-weight: 600; color: var(--terracotta);">
+              Invitation générée &amp; téléchargée !
+            </p>
+            <p id="pass-summary" style="margin: 0; font-size: 0.92rem;"></p>
+            <div id="pass-qr" class="qr-holder"></div>
+            <button id="redownload-pdf-btn" class="btn-outline" type="button">
+              Télécharger à nouveau le PDF
+            </button>
+          </div>
+
+          <div class="legal-links">
+            <button type="button" id="open-cgu-btn">CGU</button> •
+            <button type="button" id="open-privacy-btn">Politique de Confidentialité</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 8. PIED DE PAGE (Accès caché : 5 clics rapides sur initiales/hashtag ou Ctrl+Shift+A) -->
+    <footer>
+      <p class="thanks">Merci de faire partie de notre histoire</p>
+      <div class="initials" id="footer-initials">P &amp; P</div>
+      <div class="hashtag" id="footer-hashtag">#NotreMariage2026</div>
+    </footer>
+
+  </div>
+
+  <!-- MODALE CGU & CONFIDENTIALITÉ -->
+  <div id="legal-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="legal-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="legal-modal-title">Mentions &amp; Confidentialité</h3>
+        <button type="button" class="btn-outline" id="close-legal-btn" style="margin-top:0; padding:0.4rem 0.9rem;">
+          Fermer
+        </button>
+      </div>
+      <div id="legal-modal-body" style="font-size: 0.92rem; color: var(--brun-doux);"></div>
+    </div>
+  </div>
+
+  <script src="./index.js"></script>
+</body>
+</html>
