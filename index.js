@@ -49,7 +49,7 @@ const CONFIG = {
       "./photos/galerie-4.jpg"
     ],
     // Modèle d'invitation (JPG/PNG ou PDF exporté en image dans ./photos/invitation-template.jpg)
-    templateInvitation: "./photos/invitation-template.jpg"
+    templateInvitation: "./photos/invitation-template1.jpg"
   },
 
   programme: [
