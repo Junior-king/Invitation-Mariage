@@ -16,9 +16,10 @@
   <!-- Feuille de style -->
   <link rel="stylesheet" href="./style.css" />
 
-  <!-- QR Code & jsPDF -->
+  <!-- QR Code, jsPDF & PDF.js -->
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
 
   <!-- Firebase Firestore (SDK Compat) -->
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -137,13 +138,17 @@
       </div>
     </section>
 
-    <!-- 7. CONFIRMER MA PRÉSENCE + INVITATION PDF & QR -->
+    <!-- 7. CONFIRMER MA PRÉSENCE + INVITATION PDF & QR (LIMITE STRICTEMENT À 1 GÉNÉRATION) -->
     <section id="rsvp" style="background: var(--creme-fonce);">
       <div class="container">
         <div class="section-kicker reveal-block">Votre pass électronique</div>
         <h2 class="section-title reveal-words">Confirmer ma présence</h2>
 
         <div class="rsvp-card reveal-block">
+          <div class="quota-banner" id="quota-banner">
+            Limite stricte : <strong>1 seule génération et 1 seul téléchargement</strong> par invité.
+          </div>
+
           <form id="rsvp-form">
             <div class="form-group">
               <label for="rsvp-civilite">1. Civilité</label>
@@ -164,22 +169,23 @@
               />
             </div>
 
-            <button type="submit" class="btn-primary">
-              Confirmer &amp; Télécharger mon invitation PDF
+            <button type="submit" class="btn-primary" id="rsvp-submit-btn">
+              Confirmer &amp; Générer mon invitation unique (1/1)
             </button>
           </form>
 
+          <p id="rsvp-locked-msg" class="locked-notice" style="display: none;"></p>
           <p class="deadline-note" id="rsvp-deadline"></p>
 
           <div id="pass-result" class="pass-result">
             <p style="margin: 0 0 0.25rem; font-weight: 600; color: var(--terracotta);">
-              Invitation générée &amp; téléchargée !
+              Invitation unique générée et téléchargée (1/1)
             </p>
             <p id="pass-summary" style="margin: 0; font-size: 0.92rem;"></p>
             <div id="pass-qr" class="qr-holder"></div>
-            <button id="redownload-pdf-btn" class="btn-outline" type="button">
-              Télécharger à nouveau le PDF
-            </button>
+            <p class="no-regen-note">
+              La régénération ou un nouveau téléchargement est verrouillé afin de garantir l'unicité de cette invitation.
+            </p>
           </div>
 
           <div class="legal-links">
@@ -194,7 +200,7 @@
     <footer>
       <p class="thanks">Merci de faire partie de notre histoire</p>
       <div class="initials" id="footer-initials">P &amp; P</div>
-      <div class="hashtag" id="footer-hashtag">#NotreMariage2026</div>
+      <div class="hashtag" id="footer-hashtag">#NotreMariage2027</div>
     </footer>
 
   </div>
