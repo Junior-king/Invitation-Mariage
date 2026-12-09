@@ -506,13 +506,13 @@
       let civilite = "Monsieur";
       let nom = clean;
 
-      if (/^couple/i.test(clean)) {
+      if (/^couple /i.test(clean)) {
         civilite = "Couple";
         nom = clean.replace(/^couple\s*[:\-–]?\s*/i, "").trim() || clean;
-      } else if (/^(madame|mme)/i.test(clean)) {
+      } else if (/^(madame|mme) /i.test(clean)) {
         civilite = "Madame";
         nom = clean.replace(/^(madame|mme)\s*\.?\s*/i, "").trim() || clean;
-      } else if (/^(monsieur|m\.|mr)/i.test(clean)) {
+      } else if (/^(monsieur|m\.|mr) /i.test(clean)) {
         civilite = "Monsieur";
         nom = clean.replace(/^(monsieur|m\.|mr)\s*\.?\s*/i, "").trim() || clean;
       } else if (/\s+(&|et)\s+/i.test(clean)) {
@@ -874,4 +874,4 @@
     }
   </script>
 </body>
-</html>
+</html
