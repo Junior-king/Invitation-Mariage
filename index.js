@@ -13,6 +13,9 @@ const CONFIG = {
   contactEmail: "privacy@cotation.net",
   adminPageUrl: "./admin-scan.html",
 
+  // Règle stricte : 1 seule génération et 1 seul téléchargement par invité
+  maxGenerationsParInvite: 1,
+
   lieu: {
     nom: "Salle Jardin d'Éden",
     adresse: "Avenue du Lac, Quartier Golf, Lubumbashi",
@@ -45,7 +48,7 @@ const CONFIG = {
       "./photos/galerie-3.jpg",
       "./photos/galerie-4.jpg"
     ],
-    // Placez votre modèle d'invitation exporté en JPG/PNG dans ./photos/invitation-template.jpg
+    // Modèle d'invitation (JPG/PNG ou PDF exporté en image dans ./photos/invitation-template.jpg)
     templateInvitation: "./photos/invitation-template.jpg"
   },
 
@@ -175,13 +178,13 @@ document.addEventListener("keydown", (e) => {
    CGU & POLITIQUE DE CONFIDENTIALITÉ
    ===================================================================== */
 const CGU_HTML = `
-  <p><strong>Article 1 — Objet du Service :</strong> Cette plateforme fournit aux invités un espace de confirmation de présence et de génération d'invitation électronique personnalisée avec QR Code, et aux organisateurs un outil de gestion des tables et de contrôle d'accès à l'accueil.</p>
-  <p><strong>Article 2 — Responsabilité de l'Utilisateur :</strong> Chaque invité veille à l'exactitude de sa civilité et de son nom lors de la génération de son pass. Les organisateurs restent responsables de la confidentialité de leurs identifiants/codes d'accès et de l'attribution des places.</p>
+  <p><strong>Article 1 — Objet du Service :</strong> Cette plateforme fournit aux invités un espace de confirmation de présence et de génération d'une invitation électronique personnalisée unique (1 seule génération et 1 seul téléchargement par invité) avec QR Code, et aux organisateurs un outil de gestion des tables et de contrôle d'accès à l'accueil.</p>
+  <p><strong>Article 2 — Responsabilité de l'Utilisateur :</strong> Chaque invité veille à l'exactitude de sa civilité et de son nom avant de lancer la génération, celle-ci ne pouvant être effectuée qu'une seule fois. Les organisateurs restent responsables de la confidentialité de leurs codes d'accès et de l'attribution des places.</p>
   <p><strong>Article 3 — Propriété Intellectuelle :</strong> Les visuels d'invitation, codes sources, textes et architectures appartiennent à leurs auteurs/éditeurs respectifs ; les photographies personnelles et informations d'événement restent la propriété des organisateurs.</p>
 `;
 
 const PRIVACY_HTML = `
-  <p><strong>1. Collecte Minimale :</strong> Seules les informations nécessaires à l'organisation et au placement à table sont recueillies : civilité (Monsieur, Madame, Couple), nom complet, identifiant d'invitation unique, table attribuée et statut de validation à l'entrée.</p>
+  <p><strong>1. Collecte Minimale :</strong> Seules les informations nécessaires à l'organisation et au placement à table sont recueillies : civilité (Monsieur, Madame, Couple), nom complet, identifiant d'invitation unique, compteur de génération (1 maximum), table attribuée et statut de validation à l'entrée.</p>
   <p><strong>2. Stockage Local &amp; Cloud Sécurisé :</strong> Les données peuvent être conservées localement sur l'appareil (mode hors ligne / secours) et synchronisées via une connexion chiffrée (HTTPS) vers Firebase / Google Cloud Platform lorsque configuré.</p>
   <p><strong>3. Engagement Zéro Revente :</strong> Aucune donnée nominative ou d'invitation n'est vendue, louée, cédée à des tiers ni exploitée à des fins publicitaires ou de profilage commercial.</p>
   <p><strong>4. Droits &amp; Contact :</strong> Les organisateurs peuvent exporter ou supprimer les enregistrements depuis l'espace d'administration. Pour toute question relative aux données : <strong>${escapeHtml(CONFIG.contactEmail)}</strong>.</p>
@@ -293,7 +296,7 @@ if (prefersReducedMotion) {
 }
 
 /* =====================================================================
-   PERSISTANCE & GÉNÉRATION PDF + QR CODE
+   PERSISTANCE & QUOTA STRICT (1 GÉNÉRATION / 1 TÉLÉCHARGEMENT MAXIMUM)
    ===================================================================== */
 let db = null;
 if (CONFIG.firebaseConfig) {
@@ -302,59 +305,173 @@ if (CONFIG.firebaseConfig) {
 }
 
 const LOCAL_GUESTS_KEY = "wedding_invites_fallback_v1";
+const DEVICE_LOCK_KEY = "wedding_single_invitation_generated_v1";
 
-async function saveGuestRecord(guest) {
+function normalizeKey(civilite, nom) {
+  return `${String(civilite || "").trim().toLowerCase()}::${String(nom || "")
+    .trim()
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")}`;
+}
+
+function getLocalGuests() {
+  return JSON.parse(localStorage.getItem(LOCAL_GUESTS_KEY) || "[]");
+}
+
+function saveLocalGuests(list) {
+  localStorage.setItem(LOCAL_GUESTS_KEY, JSON.stringify(list));
+}
+
+async function findExistingGuest(civilite, nom) {
+  const key = normalizeKey(civilite, nom);
   if (db) {
-    await db.collection("invites").doc(guest.id).set(guest);
-  } else {
-    const list = JSON.parse(localStorage.getItem(LOCAL_GUESTS_KEY) || "[]");
-    list.unshift(guest);
-    localStorage.setItem(LOCAL_GUESTS_KEY, JSON.stringify(list));
+    const snap = await db.collection("invites").where("guestKey", "==", key).limit(1).get();
+    if (!snap.empty) {
+      return { id: snap.docs[0].id, ...snap.docs[0].data() };
+    }
+    return null;
+  }
+  const list = getLocalGuests();
+  return list.find((g) => g.guestKey === key || normalizeKey(g.civilite, g.nom) === key) || null;
+}
+
+function lockRsvpForm(messageText) {
+  const btn = document.getElementById("rsvp-submit-btn");
+  const civSelect = document.getElementById("rsvp-civilite");
+  const nomInput = document.getElementById("rsvp-nom");
+  const msgEl = document.getElementById("rsvp-locked-msg");
+
+  btn.disabled = true;
+  btn.textContent = "Invitation déjà générée (1/1)";
+  civSelect.disabled = true;
+  nomInput.disabled = true;
+
+  if (messageText) {
+    msgEl.style.display = "block";
+    msgEl.textContent = messageText;
   }
 }
 
-function generateGuestId() {
-  return `INV-${Math.floor(1000 + Math.random() * 9000)}`;
-}
+// Au chargement : si cet appareil a déjà généré son invitation unique, verrouille immédiatement
+(function initQuotaLockFromDevice() {
+  const savedLock = localStorage.getItem(DEVICE_LOCK_KEY);
+  if (savedLock) {
+    try {
+      const parsed = JSON.parse(savedLock);
+      lockRsvpForm(
+        `Votre quota unique (1/1) a déjà été utilisé pour ${parsed.civilite} ${parsed.nom} (${parsed.id}). Aucune nouvelle génération n'est autorisée.`
+      );
+      document.getElementById("pass-result").classList.add("show");
+      document.getElementById("pass-summary").textContent = `${parsed.civilite} ${parsed.nom} — Code : ${parsed.id}`;
+      const qrContainer = document.getElementById("pass-qr");
+      qrContainer.innerHTML = "";
+      new QRCode(qrContainer, { text: parsed.id, width: 140, height: 140 });
+    } catch {
+      lockRsvpForm("Votre quota unique (1/1) a déjà été utilisé. Aucune nouvelle génération n'est autorisée.");
+    }
+  }
+})();
 
-let lastGeneratedGuest = null;
-
-document.getElementById("rsvp-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const civilite = document.getElementById("rsvp-civilite").value;
-  const nom = document.getElementById("rsvp-nom").value.trim();
-  if (!nom) return;
-
+async function createAndConsumeUniqueGuest(civilite, nom) {
+  const key = normalizeKey(civilite, nom);
   const places = civilite === "Couple" ? 2 : 1;
+  const id = `INV-${Math.floor(1000 + Math.random() * 9000)}`;
+
   const guest = {
-    id: generateGuestId(),
+    id,
+    guestKey: key,
     civilite,
     nom,
     places,
     tableId: null,
     statutPresence: "confirme",
+    generationCount: 1,
+    telecharge: true,
+    verrouille: true,
     dejaScanne: false,
     heureScan: null,
     creeLe: new Date().toISOString()
   };
 
-  await saveGuestRecord(guest);
-  lastGeneratedGuest = guest;
+  if (db) {
+    const docRef = db.collection("invites").doc(id);
+    await db.runTransaction(async (tx) => {
+      const existingQuery = await tx.get(db.collection("invites").where("guestKey", "==", key).limit(1));
+      if (!existingQuery.empty) {
+        throw new Error("ALREADY_GENERATED");
+      }
+      const docSnap = await tx.get(docRef);
+      if (docSnap.exists) {
+        throw new Error("ID_COLLISION");
+      }
+      tx.set(docRef, guest);
+    });
+  } else {
+    const list = getLocalGuests();
+    if (list.some((g) => g.guestKey === key || normalizeKey(g.civilite, g.nom) === key)) {
+      throw new Error("ALREADY_GENERATED");
+    }
+    list.unshift(guest);
+    saveLocalGuests(list);
+  }
 
-  document.getElementById("pass-result").classList.add("show");
-  document.getElementById("pass-summary").textContent = `${guest.civilite} ${guest.nom} — Code : ${guest.id}`;
+  localStorage.setItem(DEVICE_LOCK_KEY, JSON.stringify({ id: guest.id, civilite: guest.civilite, nom: guest.nom }));
+  return guest;
+}
 
-  const qrContainer = document.getElementById("pass-qr");
-  qrContainer.innerHTML = "";
-  new QRCode(qrContainer, { text: guest.id, width: 140, height: 140 });
+document.getElementById("rsvp-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (localStorage.getItem(DEVICE_LOCK_KEY)) {
+    lockRsvpForm("Quota d'invitation atteint (1/1). Il est impossible de générer ou télécharger à nouveau.");
+    return;
+  }
 
-  await generateInvitationPDF(guest);
+  const civilite = document.getElementById("rsvp-civilite").value;
+  const nom = document.getElementById("rsvp-nom").value.trim();
+  if (!nom) return;
+
+  const existing = await findExistingGuest(civilite, nom);
+  if (existing && (existing.generationCount >= CONFIG.maxGenerationsParInvite || existing.verrouille)) {
+    localStorage.setItem(
+      DEVICE_LOCK_KEY,
+      JSON.stringify({ id: existing.id, civilite: existing.civilite, nom: existing.nom })
+    );
+    lockRsvpForm(
+      `Une invitation a déjà été générée pour ${existing.civilite} ${existing.nom} (Code : ${existing.id}). La régénération est impossible (limite : 1/1).`
+    );
+    return;
+  }
+
+  try {
+    const guest = await createAndConsumeUniqueGuest(civilite, nom);
+
+    document.getElementById("pass-result").classList.add("show");
+    document.getElementById("pass-summary").textContent = `${guest.civilite} ${guest.nom} — Code : ${guest.id}`;
+
+    const qrContainer = document.getElementById("pass-qr");
+    qrContainer.innerHTML = "";
+    new QRCode(qrContainer, { text: guest.id, width: 140, height: 140 });
+
+    await generateInvitationPDF(guest);
+    lockRsvpForm(
+      `Votre invitation unique (1/1) pour ${guest.civilite} ${guest.nom} a été générée et téléchargée. Il est désormais impossible d'en générer une autre.`
+    );
+  } catch (err) {
+    if (err && err.message === "ALREADY_GENERATED") {
+      lockRsvpForm(
+        `Une invitation a déjà été générée pour ${civilite} ${nom}. Le nombre de générations est strictement limité à 1.`
+      );
+    } else {
+      alert("Erreur lors de la génération de l'invitation : " + (err && err.message ? err.message : err));
+    }
+  }
 });
 
-document.getElementById("redownload-pdf-btn").addEventListener("click", async () => {
-  if (lastGeneratedGuest) await generateInvitationPDF(lastGeneratedGuest);
-});
-
+/* =====================================================================
+   GÉNÉRATION DU PDF PERSONNALISÉ (1 SEUL TÉLÉCHARGEMENT AUTORISÉ)
+   ===================================================================== */
 async function generateInvitationPDF(guest) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
@@ -366,7 +483,6 @@ async function generateInvitationPDF(guest) {
   if (templateImg) {
     doc.addImage(templateImg, "JPEG", 0, 0, pageW, pageH);
   } else {
-    // Mise en page de secours fidèle à la structure de invitation1.pdf
     doc.setFillColor(250, 245, 238);
     doc.rect(0, 0, pageW, pageH, "F");
     doc.setDrawColor(181, 93, 61);
@@ -389,14 +505,12 @@ async function generateInvitationPDF(guest) {
     doc.text("RECEPTION TO FOLLOW", pageW / 2, pageH * 0.86, { align: "center" });
   }
 
-  // Insertion de la civilité + nom complet de l'invité
   const guestLabel = `${guest.civilite} ${guest.nom}`;
   doc.setFont("times", "bold");
   doc.setFontSize(13.5);
   doc.setTextColor(46, 31, 23);
   doc.text(guestLabel, pageW / 2, pageH * 0.495, { align: "center" });
 
-  // Insertion du QR Code dans la zone SCAN ME en bas à droite
   const qrCanvas = document.querySelector("#pass-qr canvas");
   if (qrCanvas) {
     const qrDataUrl = qrCanvas.toDataURL("image/png");
