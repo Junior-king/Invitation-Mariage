@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Admin &amp; Accueil — Gestion des Tables &amp; Scan QR</title>
+  <title>Admin &amp; Accueil — Référence PDF, Tables &amp; Scan QR</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -13,6 +13,7 @@
   />
 
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 
@@ -95,11 +96,11 @@
       color: #F7EEDE;
     }
 
-    .container { max-width: 980px; margin: 1.25rem auto; padding: 0 1rem 3rem; }
+    .container { max-width: 1020px; margin: 1.25rem auto; padding: 0 1rem 3rem; }
 
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
       gap: 0.75rem;
       margin-bottom: 1.25rem;
     }
@@ -108,14 +109,14 @@
       background: var(--surface);
       border: 1px solid var(--bordure);
       border-radius: 12px;
-      padding: 0.9rem 1rem;
+      padding: 0.85rem 1rem;
     }
 
-    .stat-num { font-family: var(--font-titre); font-size: 1.5rem; font-weight: 600; color: var(--terracotta); display: block; }
+    .stat-num { font-family: var(--font-titre); font-size: 1.45rem; font-weight: 600; color: var(--terracotta); display: block; }
 
     .stat-label {
       font-family: var(--font-intertitre);
-      font-size: 0.72rem;
+      font-size: 0.7rem;
       letter-spacing: 0.08em;
       text-transform: uppercase;
       color: var(--brun-doux);
@@ -194,6 +195,14 @@
     .btn-secondary { background: var(--creme-fonce); color: var(--brun); }
     .btn-sm { padding: 0.45rem 0.8rem; font-size: 0.72rem; }
 
+    .import-box {
+      border: 1px dashed var(--terracotta);
+      background: var(--creme);
+      border-radius: 12px;
+      padding: 0.95rem;
+      margin-bottom: 1.25rem;
+    }
+
     .table-card {
       border: 1px solid var(--bordure);
       border-radius: 12px;
@@ -206,6 +215,8 @@
 
     .pill { font-size: 0.78rem; font-weight: 600; padding: 0.2rem 0.6rem; border-radius: 999px; background: #E8D9C5; }
     .pill.over { background: var(--err-bg); color: var(--err-ink); }
+    .pill.present { background: var(--ok-bg); color: var(--ok-ink); }
+    .pill.absent { background: var(--warn-bg); color: var(--warn-ink); }
 
     .guest-item {
       display: flex;
@@ -246,7 +257,7 @@
   <div id="lock-screen">
     <form class="lock-card" id="unlock-form">
       <h1>Espace Privé</h1>
-      <p>Gestion des tables &amp; contrôle d'accès à l'accueil</p>
+      <p>Référence PDF, gestion des tables &amp; contrôle d'accès</p>
       <div class="field">
         <label for="pin-input">Code d'accès</label>
         <input type="password" id="pin-input" placeholder="Entrez le code PIN" required />
@@ -273,15 +284,28 @@
       <div class="stats-grid" id="stats-grid"></div>
 
       <div class="tabs">
-        <button type="button" class="tab-btn active" data-panel="tables">Tables &amp; Invités</button>
+        <button type="button" class="tab-btn active" data-panel="tables">Référence PDF, Tables &amp; Présences</button>
         <button type="button" class="tab-btn" data-panel="scanner">Scanner Accueil</button>
       </div>
 
-      <!-- PANNEAU 1 : TABLES & INVITÉS -->
+      <!-- PANNEAU 1 : RÉFÉRENCE PDF, TABLES & PRÉSENTS / ABSENTS -->
       <section id="panel-tables" class="panel active">
         <div class="grid-2">
           <div>
-            <h2 style="font-family: var(--font-titre); margin: 0 0 0.85rem; font-size: 1.35rem;">
+            <!-- Import PDF de référence -->
+            <div class="import-box">
+              <h2 style="font-family: var(--font-titre); margin: 0 0 0.4rem; font-size: 1.25rem;">
+                Liste PDF de référence (Noms &amp; Tables)
+              </h2>
+              <p style="margin: 0 0 0.7rem; font-size: 0.84rem; color: var(--brun-doux);">
+                Format conseillé par ligne : <code>Couple Jean &amp; Marie Mukendi - Table 1</code> ou <code>Monsieur Patrick Kabongo | Table 2</code>.
+              </p>
+              <input type="file" id="pdf-reference-input" accept="application/pdf" />
+              <div id="pdf-import-status" style="margin-top: 0.6rem; font-size: 0.84rem; color: var(--terracotta); font-weight: 600;"></div>
+            </div>
+
+            <!-- Créer une table -->
+            <h2 style="font-family: var(--font-titre); margin: 0 0 0.75rem; font-size: 1.25rem;">
               Créer une table
             </h2>
             <form id="create-table-form" style="margin-bottom: 1.25rem;">
@@ -296,23 +320,30 @@
               <button type="submit" class="btn btn-sm">+ Ajouter la table</button>
             </form>
 
-            <h3 style="font-family: var(--font-titre); margin: 0 0 0.65rem; font-size: 1.15rem;">
+            <h3 style="font-family: var(--font-titre); margin: 0 0 0.65rem; font-size: 1.1rem;">
               État des tables
             </h3>
             <div id="tables-container"></div>
           </div>
 
           <div>
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.85rem;">
-              <h2 style="font-family: var(--font-titre); margin: 0; font-size: 1.35rem;">
-                Invités &amp; Attribution
+            <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.85rem;">
+              <h2 style="font-family: var(--font-titre); margin: 0; font-size: 1.25rem;">
+                Invités (Présents / Absents)
               </h2>
-              <input
-                type="search"
-                id="guest-search"
-                placeholder="Rechercher un nom ou code..."
-                style="max-width: 210px; padding: 0.45rem 0.7rem; font-size: 0.85rem;"
-              />
+              <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                <select id="attendance-filter" style="width: auto; padding: 0.45rem 0.7rem; font-size: 0.85rem;">
+                  <option value="all">Tous</option>
+                  <option value="present">Présents (scannés)</option>
+                  <option value="absent">Absents (non scannés)</option>
+                </select>
+                <input
+                  type="search"
+                  id="guest-search"
+                  placeholder="Nom, code ou table..."
+                  style="width: 185px; padding: 0.45rem 0.7rem; font-size: 0.85rem;"
+                />
+              </div>
             </div>
             <div id="guests-container"></div>
           </div>
@@ -353,9 +384,14 @@
   </div>
 
   <script>
+    if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc =
+        "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+    }
+
     const ADMIN_CONFIG = {
-      pin: "2027", // Code PIN par défaut (à personnaliser)
-      firebaseConfig: null // Collez la même config Firebase que dans index.js si activée
+      pin: "2027",
+      firebaseConfig: null
     };
 
     const LOCAL_GUESTS_KEY = "wedding_invites_fallback_v1";
@@ -395,6 +431,7 @@
 
     document.getElementById("refresh-btn").addEventListener("click", loadData);
     document.getElementById("guest-search").addEventListener("input", renderGuests);
+    document.getElementById("attendance-filter").addEventListener("change", renderGuests);
 
     document.getElementById("export-json-btn").addEventListener("click", () => {
       const payload = { exportedAt: new Date().toISOString(), tables, guests };
@@ -402,7 +439,7 @@
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `sauvegarde-mariage-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `reference-mariage-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
     });
@@ -451,6 +488,144 @@
       return t ? t.nom : "Non assignée";
     }
 
+    function slugTableId(tableName) {
+      return (
+        "table-" +
+        String(tableName || "")
+          .trim()
+          .toLowerCase()
+          .normalize("NFD")
+          .replace(/[̀-ͯ]/g, "")
+          .replace(/[^a-z0-9]+/g, "-")
+          .replace(/^-+|-+$/g, "")
+      );
+    }
+
+    function parseCiviliteAndName(rawPerson) {
+      const clean = String(rawPerson || "").trim();
+      let civilite = "Monsieur";
+      let nom = clean;
+
+      if (/^couple/i.test(clean)) {
+        civilite = "Couple";
+        nom = clean.replace(/^couple\s*[:\-–]?\s*/i, "").trim() || clean;
+      } else if (/^(madame|mme)/i.test(clean)) {
+        civilite = "Madame";
+        nom = clean.replace(/^(madame|mme)\s*\.?\s*/i, "").trim() || clean;
+      } else if (/^(monsieur|m\.|mr)/i.test(clean)) {
+        civilite = "Monsieur";
+        nom = clean.replace(/^(monsieur|m\.|mr)\s*\.?\s*/i, "").trim() || clean;
+      } else if (/\s+(&|et)\s+/i.test(clean)) {
+        civilite = "Couple";
+      }
+
+      return { civilite, nom };
+    }
+
+    // Importation d'un PDF de référence (Noms & Tables)
+    document.getElementById("pdf-reference-input").addEventListener("change", async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+
+      const statusEl = document.getElementById("pdf-import-status");
+      statusEl.textContent = "Analyse du PDF de référence en cours...";
+
+      try {
+        const buffer = await file.arrayBuffer();
+        const pdfDoc = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+        const lines = [];
+
+        for (let p = 1; p <= pdfDoc.numPages; p++) {
+          const page = await pdfDoc.getPage(p);
+          const content = await page.getTextContent();
+          const pageText = content.items.map((item) => item.str).join(" ");
+          const splitLines = pageText
+            .split(/\s{2,}|
+|
+/)
+            .map((s) => s.trim())
+            .filter(Boolean);
+          lines.push(...splitLines);
+        }
+
+        let importedCount = 0;
+
+        for (const line of lines) {
+          // Recherche d'un séparateur type "Nom - Table X" ou "Nom | Table X" ou "Nom : Table X"
+          const match = line.match(/^(.+?)\s*(?:\||–|-|:)\s*(table\s+.+)$/i);
+          if (!match) continue;
+
+          const personPart = match[1].trim();
+          const tablePart = match[2].trim();
+          if (personPart.length < 2 || tablePart.length < 3) continue;
+
+          const tableId = slugTableId(tablePart);
+          let tableObj = tables.find(
+            (t) => t.id === tableId || t.nom.toLowerCase() === tablePart.toLowerCase()
+          );
+
+          if (!tableObj) {
+            tableObj = { id: tableId, nom: tablePart, capacite: 10 };
+            tables.push(tableObj);
+            if (db) await db.collection("tables").doc(tableObj.id).set(tableObj);
+          }
+
+          const { civilite, nom } = parseCiviliteAndName(personPart);
+          const places = civilite === "Couple" ? 2 : 1;
+
+          const existingGuest = guests.find(
+            (g) => String(g.nom).trim().toLowerCase() === nom.toLowerCase()
+          );
+
+          if (existingGuest) {
+            existingGuest.tableId = tableObj.id;
+            existingGuest.civilite = civilite;
+            existingGuest.places = places;
+            if (db) {
+              await db.collection("invites").doc(existingGuest.id).update({
+                tableId: tableObj.id,
+                civilite,
+                places
+              });
+            }
+          } else {
+            const newGuest = {
+              id: `INV-${Math.floor(1000 + Math.random() * 9000)}`,
+              guestKey: `${civilite.toLowerCase()}::${nom.toLowerCase()}`,
+              civilite,
+              nom,
+              places,
+              tableId: tableObj.id,
+              sourceReferencePdf: true,
+              statutPresence: "prevu",
+              generationCount: 0,
+              verrouille: false,
+              dejaScanne: false,
+              heureScan: null,
+              creeLe: new Date().toISOString()
+            };
+            guests.unshift(newGuest);
+            if (db) await db.collection("invites").doc(newGuest.id).set(newGuest);
+          }
+
+          importedCount++;
+        }
+
+        persistLocal();
+        await loadData();
+
+        if (importedCount > 0) {
+          statusEl.textContent = `${importedCount} entrée(s) synchronisée(s) depuis le PDF de référence.`;
+        } else {
+          statusEl.textContent =
+            "Aucun couple « Nom - Table ... » détecté (vérifiez que le PDF contient du texte sélectionnable et le mot Table).";
+        }
+      } catch (err) {
+        statusEl.textContent = "Erreur de lecture du PDF : " + (err && err.message ? err.message : err);
+      }
+    });
+
+    // Création table manuelle
     document.getElementById("create-table-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const nom = document.getElementById("new-table-name").value.trim();
@@ -471,6 +646,7 @@
       await loadData();
     });
 
+    // Attribution table
     window.handleAssignTable = async function (guestId, tableId) {
       const val = tableId || null;
       if (db) {
@@ -483,6 +659,7 @@
       await loadData();
     };
 
+    // Scan QR & marquage Présent
     async function handleScanCode(rawCode) {
       const code = (rawCode || "").trim().toUpperCase();
       const alertBox = document.getElementById("scan-alert");
@@ -513,10 +690,12 @@
       if (db) {
         await db.collection("invites").doc(guest.id).update({
           dejaScanne: true,
+          statutPresence: "present",
           heureScan: heure
         });
       } else {
         guest.dejaScanne = true;
+        guest.statutPresence = "present";
         guest.heureScan = heure;
         persistLocal();
       }
@@ -525,7 +704,7 @@
 
       alertBox.classList.add("ok");
       alertBox.innerHTML = `
-        ACCÈS VALIDÉ<br/>
+        PRÉSENT — ACCÈS VALIDÉ<br/>
         ${esc(guest.civilite)} ${esc(guest.nom)} (${placesText})<br/>
         Table attribuée : <strong>${esc(tableLabel)}</strong>
       `;
@@ -567,16 +746,14 @@
     function renderStats() {
       const totalGuests = guests.length;
       const totalPlaces = guests.reduce((s, g) => s + (Number(g.places) || 1), 0);
-      const assignedPlaces = guests
-        .filter((g) => Boolean(g.tableId))
-        .reduce((s, g) => s + (Number(g.places) || 1), 0);
-      const scannedCount = guests.filter((g) => Boolean(g.dejaScanne)).length;
+      const presentsGuests = guests.filter((g) => Boolean(g.dejaScanne)).length;
+      const absentsGuests = Math.max(0, totalGuests - presentsGuests);
 
       document.getElementById("stats-grid").innerHTML = `
-        <div class="stat-box"><span class="stat-num">${totalGuests}</span><span class="stat-label">Invitations</span></div>
-        <div class="stat-box"><span class="stat-num">${totalPlaces}</span><span class="stat-label">Places demandées</span></div>
-        <div class="stat-box"><span class="stat-num">${assignedPlaces}</span><span class="stat-label">Places placées</span></div>
-        <div class="stat-box"><span class="stat-num">${scannedCount}</span><span class="stat-label">Entrées validées</span></div>
+        <div class="stat-box"><span class="stat-num">${totalGuests}</span><span class="stat-label">Invités prévus</span></div>
+        <div class="stat-box"><span class="stat-num">${totalPlaces}</span><span class="stat-label">Places totales</span></div>
+        <div class="stat-box"><span class="stat-num">${presentsGuests}</span><span class="stat-label">Présents (scannés)</span></div>
+        <div class="stat-box"><span class="stat-num">${absentsGuests}</span><span class="stat-label">Absents</span></div>
       `;
     }
 
@@ -602,7 +779,14 @@
               <div style="font-size: 0.85rem; color: var(--brun-doux);">
                 ${
                   list.length
-                    ? list.map((g) => `${esc(g.civilite)} ${esc(g.nom)} (${g.places || 1}p)`).join(" • ")
+                    ? list
+                        .map(
+                          (g) =>
+                            `${esc(g.civilite)} ${esc(g.nom)} (${g.places || 1}p • ${
+                              g.dejaScanne ? "Présent" : "Absent"
+                            })`
+                        )
+                        .join(" • ")
                     : "Aucun invité assigné"
                 }
               </div>
@@ -614,13 +798,20 @@
 
     function renderGuests() {
       const query = document.getElementById("guest-search").value.trim().toLowerCase();
-      const filtered = guests.filter(
-        (g) =>
-          !query ||
+      const filterMode = document.getElementById("attendance-filter").value;
+
+      const filtered = guests.filter((g) => {
+        if (filterMode === "present" && !g.dejaScanne) return false;
+        if (filterMode === "absent" && g.dejaScanne) return false;
+        if (!query) return true;
+        const tableName = getTableName(g.tableId).toLowerCase();
+        return (
           String(g.nom).toLowerCase().includes(query) ||
           String(g.id).toLowerCase().includes(query) ||
-          String(g.civilite).toLowerCase().includes(query)
-      );
+          String(g.civilite).toLowerCase().includes(query) ||
+          tableName.includes(query)
+        );
+      });
 
       const el = document.getElementById("guests-container");
       if (!filtered.length) {
@@ -640,16 +831,21 @@
             })
           ].join("");
 
+          const statusPill = g.dejaScanne
+            ? `<span class="pill present">Présent (${esc(g.heureScan || "validé")})</span>`
+            : `<span class="pill absent">Absent</span>`;
+
           return `
             <div class="guest-item">
               <div>
-                <div>
+                <div style="display:flex; align-items:center; gap:0.4rem; flex-wrap:wrap;">
                   <strong>${esc(g.civilite)} ${esc(g.nom)}</strong>
                   <span class="code-badge">${esc(g.id)}</span>
+                  ${statusPill}
                 </div>
-                <div style="font-size: 0.8rem; color: var(--brun-doux);">
+                <div style="font-size: 0.8rem; color: var(--brun-doux); margin-top: 0.2rem;">
                   ${g.places || 1} ${(g.places || 1) > 1 ? "places" : "place"} •
-                  ${g.dejaScanne ? `Scanné à ${esc(g.heureScan || "")}` : "Non scanné"}
+                  Générations : ${g.generationCount || 0}/1
                 </div>
               </div>
               <div style="min-width: 195px;">
