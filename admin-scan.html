@@ -16,6 +16,7 @@
   <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 
   <style>
     :root {
@@ -258,8 +259,12 @@
     <form class="lock-card" id="unlock-form">
       <h1>Espace Privé</h1>
       <p>Référence PDF, gestion des tables &amp; contrôle d'accès</p>
+      <div class="field" id="email-field" style="display:none;">
+        <label for="email-input">Adresse e-mail</label>
+        <input type="email" id="email-input" autocomplete="username" />
+      </div>
       <div class="field">
-        <label for="pin-input">Code d'accès</label>
+        <label for="pin-input" id="pin-label">Code d'accès</label>
         <input type="password" id="pin-input" placeholder="Entrez le code PIN" required />
       </div>
       <button type="submit" class="btn" style="width: 100%;">Déverrouiller</button>
@@ -369,9 +374,9 @@
               Vérification manuelle / test
             </h2>
             <div class="field">
-              <label for="scan-code-input">Code de l'invitation (ex. : INV-4821)</label>
+              <label for="scan-code-input">Code de l'invitation (ex. : INV-K7M2QP)</label>
               <div style="display: flex; gap: 0.5rem;">
-                <input type="text" id="scan-code-input" placeholder="INV-XXXX" />
+                <input type="text" id="scan-code-input" placeholder="INV-XXXXXX" />
                 <button type="button" class="btn btn-sm" id="btn-verify-code">Vérifier</button>
               </div>
             </div>
@@ -383,41 +388,49 @@
     </main>
   </div>
 
+  <script src="./commun.js"></script>
   <script>
     if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
       window.pdfjsLib.GlobalWorkerOptions.workerSrc =
         "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     }
 
-    const ADMIN_CONFIG = {
-      pin: "2027",
-      firebaseConfig: null
-    };
-
-    const LOCAL_GUESTS_KEY = "wedding_invites_fallback_v1";
-    const LOCAL_TABLES_KEY = "wedding_tables_fallback_v1";
+    // PIN utilisé UNIQUEMENT en mode démo (visible dans le code, ce n'est pas une sécurité).
+    // Avec Firebase, la connexion se fait par e-mail et mot de passe.
+    const DEMO_PIN = "2027";
 
     let db = null;
-    if (ADMIN_CONFIG.firebaseConfig) {
-      firebase.initializeApp(ADMIN_CONFIG.firebaseConfig);
+    if (FIREBASE_CONFIG) {
+      firebase.initializeApp(FIREBASE_CONFIG);
       db = firebase.firestore();
       document.getElementById("storage-mode-badge").textContent = "Firebase Firestore (Temps réel)";
+      document.getElementById("email-field").style.display = "block";
+      document.getElementById("email-input").required = true;
+      document.getElementById("pin-label").textContent = "Mot de passe";
+      document.getElementById("pin-input").placeholder = "Mot de passe";
     }
 
     let tables = [];
     let guests = [];
     let qrScannerInstance = null;
+    let listening = false;
 
     document.getElementById("unlock-form").addEventListener("submit", async (e) => {
       e.preventDefault();
-      const entered = document.getElementById("pin-input").value.trim();
-      if (entered !== ADMIN_CONFIG.pin) {
-        alert("Code PIN incorrect.");
-        return;
+      const entered = document.getElementById("pin-input").value;
+      try {
+        if (db) {
+          await firebase.auth().signInWithEmailAndPassword(document.getElementById("email-input").value.trim(), entered);
+        } else if (entered.trim() !== DEMO_PIN) {
+          alert("Code PIN incorrect.");
+          return;
+        }
+        await loadData();
+        document.getElementById("lock-screen").style.display = "none";
+        document.getElementById("app-shell").classList.add("unlocked");
+      } catch (err) {
+        alert("Connexion impossible : " + err.message);
       }
-      document.getElementById("lock-screen").style.display = "none";
-      document.getElementById("app-shell").classList.add("unlocked");
-      await loadData();
     });
 
     document.querySelectorAll(".tab-btn").forEach((btn) => {
@@ -444,14 +457,26 @@
       URL.revokeObjectURL(url);
     });
 
+    // Firebase : écoute en continu, les nouvelles invitations apparaissent toutes seules
+    function listen(name, apply) {
+      return new Promise((resolve, reject) => {
+        db.collection(name).onSnapshot((snap) => {
+          apply(snap.docs);
+          renderAll();
+          resolve();
+        }, reject);
+      });
+    }
+
     async function loadData() {
       if (db) {
-        const [tSnap, gSnap] = await Promise.all([
-          db.collection("tables").get(),
-          db.collection("invites").get()
-        ]);
-        tables = tSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
-        guests = gSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
+        if (!listening) {
+          await Promise.all([
+            listen("tables", (docs) => { tables = docs.map((d) => ({ ...d.data(), id: d.id })); }),
+            listen("invites", (docs) => { guests = docs.map((d) => d.data()); })
+          ]);
+          listening = true;
+        }
       } else {
         const storedTables = localStorage.getItem(LOCAL_TABLES_KEY);
         if (!storedTables) {
@@ -468,6 +493,15 @@
       }
 
       renderAll();
+    }
+
+    // Autre onglet (mode démo) : recharger pour ne rien écraser
+    window.addEventListener("storage", () => {
+      if (!db && document.getElementById("app-shell").classList.contains("unlocked")) loadData();
+    });
+
+    function inviteRef(guest) {
+      return db.collection("invites").doc(guest.guestKey);
     }
 
     function persistLocal() {
@@ -506,13 +540,13 @@
       let civilite = "Monsieur";
       let nom = clean;
 
-      if (/^couple /i.test(clean)) {
+      if (/^couple(?![a-zà-ÿ])/i.test(clean)) {
         civilite = "Couple";
         nom = clean.replace(/^couple\s*[:\-–]?\s*/i, "").trim() || clean;
-      } else if (/^(madame|mme) /i.test(clean)) {
+      } else if (/^(madame|mme)(?![a-zà-ÿ])/i.test(clean)) {
         civilite = "Madame";
         nom = clean.replace(/^(madame|mme)\s*\.?\s*/i, "").trim() || clean;
-      } else if (/^(monsieur|m\.|mr) /i.test(clean)) {
+      } else if (/^(monsieur|m\.|mr)(?![a-zà-ÿ])/i.test(clean)) {
         civilite = "Monsieur";
         nom = clean.replace(/^(monsieur|m\.|mr)\s*\.?\s*/i, "").trim() || clean;
       } else if (/\s+(&|et)\s+/i.test(clean)) {
@@ -538,14 +572,20 @@
         for (let p = 1; p <= pdfDoc.numPages; p++) {
           const page = await pdfDoc.getPage(p);
           const content = await page.getTextContent();
-          const pageText = content.items.map((item) => item.str).join(" ");
-          const splitLines = pageText
-            .split(/\s{2,}|
-|
-/)
-            .map((s) => s.trim())
-            .filter(Boolean);
-          lines.push(...splitLines);
+          const rows = [];
+          for (const item of content.items) {
+            if (!item.str.trim()) continue;
+            const x = item.transform[4];
+            const y = item.transform[5];
+            let row = rows.find((r) => Math.abs(r.y - y) < 3);
+            if (!row) rows.push((row = { y, parts: [] }));
+            row.parts.push({ x, str: item.str });
+          }
+          rows.sort((a, b) => b.y - a.y);
+          for (const row of rows) {
+            const text = row.parts.sort((a, b) => a.x - b.x).map((part) => part.str).join(" ");
+            lines.push(text.replace(/\s+/g, " ").trim());
+          }
         }
 
         let importedCount = 0;
@@ -573,25 +613,16 @@
           const { civilite, nom } = parseCiviliteAndName(personPart);
           const places = civilite === "Couple" ? 2 : 1;
 
-          const existingGuest = guests.find(
-            (g) => String(g.nom).trim().toLowerCase() === nom.toLowerCase()
-          );
+          const existingGuest = guests.find((g) => normalizeName(g.nom) === normalizeName(nom));
 
           if (existingGuest) {
-            existingGuest.tableId = tableObj.id;
-            existingGuest.civilite = civilite;
-            existingGuest.places = places;
-            if (db) {
-              await db.collection("invites").doc(existingGuest.id).update({
-                tableId: tableObj.id,
-                civilite,
-                places
-              });
-            }
+            const changes = { tableId: tableObj.id, civilite, places };
+            Object.assign(existingGuest, changes);
+            if (db) await inviteRef(existingGuest).update(changes);
           } else {
             const newGuest = {
-              id: `INV-${Math.floor(1000 + Math.random() * 9000)}`,
-              guestKey: `${civilite.toLowerCase()}::${nom.toLowerCase()}`,
+              id: newInviteCode(),
+              guestKey: guestKeyFor(nom),
               civilite,
               nom,
               places,
@@ -605,7 +636,7 @@
               creeLe: new Date().toISOString()
             };
             guests.unshift(newGuest);
-            if (db) await db.collection("invites").doc(newGuest.id).set(newGuest);
+            if (db) await inviteRef(newGuest).set(newGuest);
           }
 
           importedCount++;
@@ -648,12 +679,25 @@
 
     // Attribution table
     window.handleAssignTable = async function (guestId, tableId) {
+      const g = guests.find((item) => item.id === guestId);
+      if (!g) return;
       const val = tableId || null;
       if (db) {
-        await db.collection("invites").doc(guestId).update({ tableId: val });
+        await inviteRef(g).update({ tableId: val });
       } else {
-        const g = guests.find((item) => item.id === guestId);
-        if (g) g.tableId = val;
+        g.tableId = val;
+        persistLocal();
+      }
+      await loadData();
+    };
+
+    window.handleDeleteGuest = async function (guestId) {
+      const g = guests.find((item) => item.id === guestId);
+      if (!g || !confirm(`Supprimer définitivement ${g.civilite} ${g.nom} ?`)) return;
+      if (db) {
+        await inviteRef(g).delete();
+      } else {
+        guests = guests.filter((item) => item !== g);
         persistLocal();
       }
       await loadData();
@@ -665,6 +709,7 @@
       const alertBox = document.getElementById("scan-alert");
       alertBox.className = "scan-alert";
 
+      if (!db) await loadData();
       const guest = guests.find((g) => String(g.id).toUpperCase() === code);
       if (!guest) {
         alertBox.classList.add("err");
@@ -675,28 +720,35 @@
       const tableLabel = getTableName(guest.tableId);
       const placesText = `${guest.places || 1} ${(guest.places || 1) > 1 ? "places" : "place"}`;
 
-      if (guest.dejaScanne) {
-        alertBox.classList.add("warn");
+      const showAlreadyScanned = (when) => {
+        alertBox.className = "scan-alert warn";
         alertBox.innerHTML = `
-          DÉJÀ SCANNÉ (${esc(guest.heureScan || "précédemment")})<br/>
+          DÉJÀ SCANNÉ (${esc(when || "précédemment")})<br/>
           ${esc(guest.civilite)} ${esc(guest.nom)} — ${placesText}<br/>
           Table : <strong>${esc(tableLabel)}</strong>
         `;
-        return;
-      }
+      };
+      if (guest.dejaScanne) return showAlreadyScanned(guest.heureScan);
 
       const heure = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+      const changes = { dejaScanne: true, statutPresence: "present", heureScan: heure };
 
       if (db) {
-        await db.collection("invites").doc(guest.id).update({
-          dejaScanne: true,
-          statutPresence: "present",
-          heureScan: heure
-        });
+        // Transaction : deux portes ne peuvent pas valider le même code
+        try {
+          const before = await db.runTransaction(async (tx) => {
+            const data = (await tx.get(inviteRef(guest))).data();
+            if (!data.dejaScanne) tx.update(inviteRef(guest), changes);
+            return data;
+          });
+          if (before.dejaScanne) return showAlreadyScanned(before.heureScan);
+        } catch (err) {
+          alertBox.className = "scan-alert err";
+          alertBox.textContent = "Validation impossible (vérifiez Internet) : " + err.message;
+          return;
+        }
       } else {
-        guest.dejaScanne = true;
-        guest.statutPresence = "present";
-        guest.heureScan = heure;
+        Object.assign(guest, changes);
         persistLocal();
       }
 
@@ -714,6 +766,8 @@
       handleScanCode(document.getElementById("scan-code-input").value);
     });
 
+    let lastScan = { code: "", time: 0 };
+
     document.getElementById("btn-start-scan").addEventListener("click", async () => {
       if (qrScannerInstance) return;
       qrScannerInstance = new Html5Qrcode("cam-box");
@@ -722,6 +776,11 @@
           { facingMode: "environment" },
           { fps: 10, qrbox: { width: 220, height: 220 } },
           (decodedText) => {
+            // La caméra relit le même QR en boucle : on l'ignore tant qu'il reste devant elle
+            const now = Date.now();
+            const repeat = decodedText === lastScan.code && now - lastScan.time < 4000;
+            lastScan = { code: decodedText, time: now };
+            if (repeat) return;
             document.getElementById("scan-code-input").value = decodedText;
             handleScanCode(decodedText);
           },
@@ -847,6 +906,7 @@
                   ${g.places || 1} ${(g.places || 1) > 1 ? "places" : "place"} •
                   Générations : ${g.generationCount || 0}/1
                 </div>
+                <button type="button" class="btn btn-secondary btn-sm" onclick="handleDeleteGuest('${esc(g.id)}')">Supprimer</button>
               </div>
               <div style="min-width: 195px;">
                 <select onchange="handleAssignTable('${esc(g.id)}', this.value)">
@@ -875,4 +935,3 @@
   </script>
 </body>
 </html>
-Traité et analysé dans le code
