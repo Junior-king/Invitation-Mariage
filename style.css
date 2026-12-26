@@ -69,7 +69,8 @@ img { max-width: 100%; display: block; }
   inset: 0;
   border-radius: 12px;
   background: linear-gradient(160deg, #C26847 0%, #A34E30 100%);
-  z-index: 2;
+  z-index: 3;
+  clip-path: polygon(0 0, 50% 55%, 100% 0, 100% 100%, 0 100%);
   pointer-events: none;
 }
 
@@ -126,7 +127,7 @@ img { max-width: 100%; display: block; }
   height: 82%;
   background: var(--creme);
   border-radius: 8px;
-  z-index: 3;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -310,7 +311,7 @@ section { padding: 4.5rem 1.25rem; }
 .timeline-item::before {
   content: "";
   position: absolute;
-  left: -1.62rem;
+  left: -31px;
   top: 1.4rem;
   width: 12px;
   height: 12px;
@@ -523,6 +524,7 @@ input, select {
 .pass-result.show { display: block; }
 
 .qr-holder { display: flex; justify-content: center; margin: 1rem 0; }
+.qr-holder canvas, .qr-holder img { width: 140px; height: 140px; }
 
 .no-regen-note {
   font-size: 0.82rem;
