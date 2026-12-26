@@ -49,7 +49,7 @@ const CONFIG = {
       "./photos/galerie-4.jpg"
     ],
     // Modèle d'invitation (JPG/PNG ou PDF exporté en image dans ./photos/invitation-template.jpg)
-    templateInvitation: "./photos/invitation-template1.jpg"
+    templateInvitation: "./photos/invitation-template.jpg"
   },
 
   programme: [
@@ -67,9 +67,7 @@ const CONFIG = {
       { nom: "Terracotta", hex: "#B55D3D" },
       { nom: "Brun profond", hex: "#2E1F17" }
     ]
-  },
-
-  firebaseConfig: null
+  }
 };
 
 /* =====================================================================
@@ -299,22 +297,12 @@ if (prefersReducedMotion) {
    PERSISTANCE & QUOTA STRICT (1 GÉNÉRATION / 1 TÉLÉCHARGEMENT MAXIMUM)
    ===================================================================== */
 let db = null;
-if (CONFIG.firebaseConfig) {
-  firebase.initializeApp(CONFIG.firebaseConfig);
+if (FIREBASE_CONFIG) {
+  firebase.initializeApp(FIREBASE_CONFIG);
   db = firebase.firestore();
 }
 
-const LOCAL_GUESTS_KEY = "wedding_invites_fallback_v1";
 const DEVICE_LOCK_KEY = "wedding_single_invitation_generated_v1";
-
-function normalizeKey(civilite, nom) {
-  return `${String(civilite || "").trim().toLowerCase()}::${String(nom || "")
-    .trim()
-    .toLowerCase()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/\s+/g, " ")}`;
-}
 
 function getLocalGuests() {
   return JSON.parse(localStorage.getItem(LOCAL_GUESTS_KEY) || "[]");
@@ -324,17 +312,16 @@ function saveLocalGuests(list) {
   localStorage.setItem(LOCAL_GUESTS_KEY, JSON.stringify(list));
 }
 
-async function findExistingGuest(civilite, nom) {
-  const key = normalizeKey(civilite, nom);
+async function findExistingGuest(nom) {
   if (db) {
-    const snap = await db.collection("invites").where("guestKey", "==", key).limit(1).get();
-    if (!snap.empty) {
-      return { id: snap.docs[0].id, ...snap.docs[0].data() };
-    }
-    return null;
+    const snap = await db.collection("invites").doc(guestKeyFor(nom)).get();
+    return snap.exists ? snap.data() : null;
   }
-  const list = getLocalGuests();
-  return list.find((g) => g.guestKey === key || normalizeKey(g.civilite, g.nom) === key) || null;
+  return getLocalGuests().find((g) => normalizeName(g.nom) === normalizeName(nom)) || null;
+}
+
+function alreadyUsed(guest) {
+  return Boolean(guest) && (guest.generationCount >= CONFIG.maxGenerationsParInvite || guest.verrouille);
 }
 
 function lockRsvpForm(messageText) {
@@ -367,112 +354,122 @@ function lockRsvpForm(messageText) {
       document.getElementById("pass-summary").textContent = `${parsed.civilite} ${parsed.nom} — Code : ${parsed.id}`;
       const qrContainer = document.getElementById("pass-qr");
       qrContainer.innerHTML = "";
-      new QRCode(qrContainer, { text: parsed.id, width: 140, height: 140 });
+      new QRCode(qrContainer, { text: parsed.id, width: 280, height: 280 });
     } catch {
       lockRsvpForm("Votre quota unique (1/1) a déjà été utilisé. Aucune nouvelle génération n'est autorisée.");
     }
   }
 })();
 
-async function createAndConsumeUniqueGuest(civilite, nom) {
-  const key = normalizeKey(civilite, nom);
-  const places = civilite === "Couple" ? 2 : 1;
-  const id = `INV-${Math.floor(1000 + Math.random() * 9000)}`;
-
-  const guest = {
-    id,
-    guestKey: key,
+// Prépare la fiche : reprend celle importée par les organisateurs, sinon en crée une
+function prepareGuest(existing, civilite, nom) {
+  const base = existing || {
+    id: newInviteCode(),
+    guestKey: guestKeyFor(nom),
     civilite,
     nom,
-    places,
+    places: civilite === "Couple" ? 2 : 1,
     tableId: null,
-    statutPresence: "confirme",
-    generationCount: 1,
-    telecharge: true,
-    verrouille: true,
     dejaScanne: false,
     heureScan: null,
     creeLe: new Date().toISOString()
   };
+  return { ...base, statutPresence: "confirme", generationCount: 1, telecharge: true, verrouille: true };
+}
 
+// Consomme le quota : appelé seulement quand le PDF est prêt
+async function commitGuest(guest) {
   if (db) {
-    const docRef = db.collection("invites").doc(id);
+    const ref = db.collection("invites").doc(guestKeyFor(guest.nom));
     await db.runTransaction(async (tx) => {
-      const existingQuery = await tx.get(db.collection("invites").where("guestKey", "==", key).limit(1));
-      if (!existingQuery.empty) {
-        throw new Error("ALREADY_GENERATED");
+      const snap = await tx.get(ref);
+      if (!snap.exists) {
+        tx.set(ref, guest);
+        return;
       }
-      const docSnap = await tx.get(docRef);
-      if (docSnap.exists) {
-        throw new Error("ID_COLLISION");
-      }
-      tx.set(docRef, guest);
+      const current = snap.data();
+      if (alreadyUsed(current)) throw new Error("ALREADY_GENERATED");
+      if (current.id !== guest.id) throw new Error("La liste vient de changer, veuillez réessayer.");
+      tx.update(ref, {
+        statutPresence: guest.statutPresence,
+        generationCount: guest.generationCount,
+        telecharge: guest.telecharge,
+        verrouille: guest.verrouille
+      });
     });
   } else {
     const list = getLocalGuests();
-    if (list.some((g) => g.guestKey === key || normalizeKey(g.civilite, g.nom) === key)) {
-      throw new Error("ALREADY_GENERATED");
-    }
-    list.unshift(guest);
+    const i = list.findIndex((g) => normalizeName(g.nom) === normalizeName(guest.nom));
+    if (i === -1) list.unshift(guest);
+    else if (alreadyUsed(list[i])) throw new Error("ALREADY_GENERATED");
+    else list[i] = guest;
     saveLocalGuests(list);
   }
-
   localStorage.setItem(DEVICE_LOCK_KEY, JSON.stringify({ id: guest.id, civilite: guest.civilite, nom: guest.nom }));
-  return guest;
 }
+
+function drawQr(code) {
+  const qrContainer = document.getElementById("pass-qr");
+  qrContainer.innerHTML = "";
+  new QRCode(qrContainer, { text: code, width: 280, height: 280 });
+}
+
+let generationEnCours = false;
 
 document.getElementById("rsvp-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  if (generationEnCours) return;
   if (localStorage.getItem(DEVICE_LOCK_KEY)) {
     lockRsvpForm("Quota d'invitation atteint (1/1). Il est impossible de générer ou télécharger à nouveau.");
     return;
   }
 
   const civilite = document.getElementById("rsvp-civilite").value;
-  const nom = document.getElementById("rsvp-nom").value.trim();
-  if (!nom) return;
+  const nom = document.getElementById("rsvp-nom").value.trim().replace(/\s+/g, " ");
+  if (!normalizeName(nom)) return;
 
-  const existing = await findExistingGuest(civilite, nom);
-  if (existing && (existing.generationCount >= CONFIG.maxGenerationsParInvite || existing.verrouille)) {
-    localStorage.setItem(
-      DEVICE_LOCK_KEY,
-      JSON.stringify({ id: existing.id, civilite: existing.civilite, nom: existing.nom })
-    );
-    lockRsvpForm(
-      `Une invitation a déjà été générée pour ${existing.civilite} ${existing.nom} (Code : ${existing.id}). La régénération est impossible (limite : 1/1).`
-    );
-    return;
-  }
+  const btn = document.getElementById("rsvp-submit-btn");
+  const label = btn.textContent;
+  generationEnCours = true;
+  btn.disabled = true;
+  btn.textContent = "Préparation en cours…";
 
   try {
-    const guest = await createAndConsumeUniqueGuest(civilite, nom);
+    const existing = await findExistingGuest(nom);
+    if (alreadyUsed(existing)) throw new Error("ALREADY_GENERATED");
+
+    const guest = prepareGuest(existing, civilite, nom);
+    drawQr(guest.id);
+    const pdf = await buildInvitationPDF(guest);
+    await commitGuest(guest);
+    pdf.doc.save(pdf.fileName);
 
     document.getElementById("pass-result").classList.add("show");
     document.getElementById("pass-summary").textContent = `${guest.civilite} ${guest.nom} — Code : ${guest.id}`;
-
-    const qrContainer = document.getElementById("pass-qr");
-    qrContainer.innerHTML = "";
-    new QRCode(qrContainer, { text: guest.id, width: 140, height: 140 });
-
-    await generateInvitationPDF(guest);
     lockRsvpForm(
       `Votre invitation unique (1/1) pour ${guest.civilite} ${guest.nom} a été générée et téléchargée. Il est désormais impossible d'en générer une autre.`
     );
   } catch (err) {
+    document.getElementById("pass-qr").innerHTML = "";
     if (err && err.message === "ALREADY_GENERATED") {
+      // Ne pas afficher le code : n'importe qui peut saisir le nom d'un autre
       lockRsvpForm(
-        `Une invitation a déjà été générée pour ${civilite} ${nom}. Le nombre de générations est strictement limité à 1.`
+        `Une invitation a déjà été générée pour ${nom}. Si ce n'est pas vous, contactez les organisateurs.`
       );
     } else {
+      btn.disabled = false;
+      btn.textContent = label;
       alert("Erreur lors de la génération de l'invitation : " + (err && err.message ? err.message : err));
     }
+  } finally {
+    generationEnCours = false;
   }
 });
 
 /* =====================================================================
    GÉNÉRATION DU PDF PERSONNALISÉ (1 SEUL TÉLÉCHARGEMENT AUTORISÉ)
    ===================================================================== */
-async function generateInvitationPDF(guest) {
+async function buildInvitationPDF(guest) {
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a5" });
   const pageW = doc.internal.pageSize.getWidth();
@@ -497,12 +494,12 @@ async function generateInvitationPDF(guest) {
     doc.setFont("times", "normal");
     doc.setFontSize(9.5);
     doc.setTextColor(99, 75, 62);
-    doc.text("WE INVITE YOU TO CELEBRATE OUR WEDDING", pageW / 2, pageH * 0.56, { align: "center" });
-    doc.text(CONFIG.dateTexte.toUpperCase(), pageW / 2, pageH * 0.65, { align: "center" });
-    doc.text(CONFIG.lieu.nom.toUpperCase(), pageW / 2, pageH * 0.72, { align: "center" });
-    doc.text(CONFIG.lieu.adresse.toUpperCase(), pageW / 2, pageH * 0.76, { align: "center" });
-    doc.text("TOGETHER WITH THEIR FAMILIES", pageW / 2, pageH * 0.82, { align: "center" });
-    doc.text("RECEPTION TO FOLLOW", pageW / 2, pageH * 0.86, { align: "center" });
+    doc.text("AVEC LEURS FAMILLES", pageW / 2, 28, { align: "center" });
+    doc.text("NOUS VOUS INVITONS À CÉLÉBRER NOTRE MARIAGE", pageW / 2, pageH * 0.56, { align: "center" });
+    doc.text(CONFIG.dateTexte.toUpperCase(), pageW / 2, pageH * 0.63, { align: "center" });
+    doc.text(CONFIG.lieu.nom.toUpperCase(), pageW / 2, pageH * 0.68, { align: "center" });
+    doc.text(CONFIG.lieu.adresse.toUpperCase(), pageW / 2, pageH * 0.715, { align: "center", maxWidth: pageW - 30 });
+    doc.text("RÉCEPTION À SUIVRE", pageW / 2, pageH * 0.75, { align: "center" });
   }
 
   const guestLabel = `${guest.civilite} ${guest.nom}`;
@@ -525,8 +522,8 @@ async function generateInvitationPDF(guest) {
     doc.text(guest.id, qrX + qrSize / 2, qrY + qrSize + 3.5, { align: "center" });
   }
 
-  const safeFileName = `Invitation-${guest.nom.toLowerCase().replace(/[^a-z0-9]+/gi, "-")}.pdf`;
-  doc.save(safeFileName);
+  const slug = normalizeName(guest.nom).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || guest.id;
+  return { doc, fileName: `Invitation-${slug}.pdf` };
 }
 
 function loadImageSafe(src) {
